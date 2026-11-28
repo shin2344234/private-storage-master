@@ -86,6 +86,12 @@ namespace psm::Settings
         // mod installed.
         KeyBind weaponsPotKey;
         PadBind weaponsPotPad;
+        // Also read a DualSense or DualSense Edge through HID, for a player who
+        // runs it without Steam Input so the game drives its haptics and triggers
+        // (on7in3, 26 November). Its buttons count for the combos under their
+        // Xbox names. Read once at startup. Off by default, so a player who does
+        // not set it gets no HID reads and no extra thread.
+        bool nativeDualSense = false;
 
         bool leaveCapacityAlone = false;
         // Slots per storage; 0 keeps the game's size. Storage 0 (Private Storage)

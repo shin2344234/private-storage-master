@@ -127,7 +127,8 @@ like a trainer to a model: it is a DLL loaded into the game that searches the
 game's code for byte patterns, writes jumps over five of its functions, swaps
 the game's XInput import for a filter and reads the keyboard and pad first. It
 imports only kernel32 and user32, so there is no network code in it, and it
-touches no registry key or game file. It never edits your save; with loot
+touches no registry key or game file. With NativeDualSense=1 it also loads
+hid.dll and cfgmgr32.dll to read a DualSense's buttons. It never edits your save; with loot
 storing on it asks the game to move items the way the warehouse screen does,
 and the game saves that as it would any move. Every line is here to read or
 build yourself.

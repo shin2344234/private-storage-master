@@ -114,6 +114,17 @@ The same key closes. Another storage's key switches straight to it. Esc and B
 close too. Keys only work in free play. Any of these keys set to None does
 nothing, and INI Master's clear button sets None too.
 
+The combos read an Xbox pad, or a PlayStation pad through Steam Input or
+DS4Windows. A DualSense or DualSense Edge with Steam Input off, so the game
+runs its haptics and adaptive triggers itself, needs NativeDualSense=1 in the
+ini. The mod then reads the pad directly as well, and the combos keep their
+Xbox names: LB is L1, RB is R1, LS and RS are L3 and R3, A is Cross, B is
+Circle, X is Square, Y is Triangle, Back is Create and Start is Options. So
+L1 + L3 opens Private Storage and L1 + R3 the Gatherables Chest. The game
+still sees the stick click of a combo pressed on a DualSense read this way,
+where an Xbox pad's click is hidden from it. The setting is off by default
+and takes effect the next time the game starts. on7in3 asked for it.
+
 Since 1.1.7, a cutscene, dialog, minigame or fade that starts while a storage
 is open closes the storage for you, the way Esc does. Before, the chest menu could
 stay on screen with Esc and the storage keys doing nothing. If a storage key does

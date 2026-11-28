@@ -106,6 +106,7 @@ def parse_values_defaults(h):
     d["Enabled"] = bool_default(must(r"bool\s+enabled\s*=\s*(\w+);", h, "enabled").group(1))
     d["DebugLog"] = bool_default(must(r"bool\s+debugLog\s*=\s*(\w+);", h, "debugLog").group(1))
     d["HideKeysWithModifier"] = bool_default(must(r"bool\s+hideKeysWithModifier\s*=\s*(\w+);", h, "hideKeysWithModifier").group(1))
+    d["NativeDualSense"] = bool_default(must(r"bool\s+nativeDualSense\s*=\s*(\w+);", h, "nativeDualSense").group(1))
     d["LeaveCapacityAlone"] = bool_default(must(r"bool\s+leaveCapacityAlone\s*=\s*(\w+);", h, "leaveCapacityAlone").group(1))
     slots = must(r"int\s+slots\[kStorages\]\s*=\s*\{([^}]*)\};", h, "slots default").group(1)
     d["slots"] = [int(x.strip()) for x in slots.split(",")]
@@ -210,6 +211,8 @@ def main():
     check("PrivateStorageMaster", main_keys, "DebugLog", {"type": "bool", "default": defaults["DebugLog"]})
     check("PrivateStorageMaster", main_keys, "HideKeysWithModifier",
           {"type": "bool", "default": defaults["HideKeysWithModifier"]})
+    check("PrivateStorageMaster", main_keys, "NativeDualSense",
+          {"type": "bool", "default": defaults["NativeDualSense"]})
     check("PrivateStorageMaster", main_keys, "LeaveCapacityAlone",
           {"type": "bool", "default": defaults["LeaveCapacityAlone"]})
     check("PrivateStorageMaster", main_keys, "CapacityDumpKey", {"type": "key", "default": key_defaults["CapacityDumpKey"]})
@@ -338,7 +341,8 @@ def main():
     check("PrivateStorageMaster", main_keys, "WeaponsPotKey", {"type": "key", "default": "None"})
     check("PrivateStorageMaster", main_keys, "WeaponsPotPad", {"type": "string", "default": "None"})
     expected_main = {"Enabled", "DebugLog", "HideKeysWithModifier", "LeaveCapacityAlone", "CapacityDumpKey",
-                      "HideKeysToggleKey", "PrivateStorageExpansions", "WeaponsPotKey", "WeaponsPotPad"}
+                      "HideKeysToggleKey", "PrivateStorageExpansions", "WeaponsPotKey", "WeaponsPotPad",
+                      "NativeDualSense"}
     for s, fixed in zip(storages, const["kFixedSlots"]):
         expected_main.add(s["key"] + "Key")
         expected_main.add(s["key"] + "Pad")

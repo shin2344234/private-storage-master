@@ -266,6 +266,16 @@
           "help": "Turns HideKeysWithModifier on and off while you play, and saves it. None for no key.",
           "order": 32
         },
+        "NativeDualSense": {
+          "label": "Read a DualSense without Steam Input",
+          "type": "bool",
+          "group": "Keys",
+          "default": "0",
+          "true": "1",
+          "false": "0",
+          "help": "1 also reads a DualSense or DualSense Edge directly, for when Steam Input is off and the game runs the pad's haptics and triggers itself. The combos keep their Xbox names: LB is L1, RB is R1, LS and RS are L3 and R3, A is Cross, B is Circle, X is Square, Y is Triangle, Back is Create, Start is Options. The game still sees the stick click of a combo pressed on a pad read this way. Takes effect next start.",
+          "order": 33
+        },
 
         "LeaveCapacityAlone": {
           "label": "Leave every storage at the game's size",

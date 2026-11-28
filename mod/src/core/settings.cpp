@@ -259,8 +259,9 @@ namespace psm::Settings
                     "; last is held, the last is pressed: LB+LS is hold LB, click the left stick.\n"
                     "; Names: A, B, X, Y, LB, RB, LS, RS, Up, Down, Left, Right, Start, Back.\n"
                     "; The pressed button is hidden from the game while the others are held.\n"
-                    "; A PlayStation pad works through Steam Input or DS4Windows. Holding a combo\n"
-                    "; for most of a second closes the open storage.\n\n");
+                    "; A PlayStation pad works through Steam Input or DS4Windows, and a DualSense\n"
+                    "; without either through NativeDualSense below. Holding a combo for most of\n"
+                    "; a second closes the open storage.\n\n");
             for (int i = 0; i < kStorages; ++i)
                 fprintf(f, "; %s\n%sKey=%s\n%sPad=%s\n\n", kInfo[i].comment, kInfo[i].key, KeyText(v.key[i], a, sizeof a), kInfo[i].key,
                         PadText(v.pad[i], b, sizeof b));
@@ -277,6 +278,15 @@ namespace psm::Settings
                     "; Turns HideKeysWithModifier on and off while you play, and saves it. None for no key.\n"
                     "HideKeysToggleKey=%s\n\n",
                     KeyText(v.dumpKey, a, sizeof a), v.hideKeysWithModifier ? 1 : 0, KeyText(v.hideKeysToggleKey, b, sizeof b));
+            fprintf(f,
+                    "; 1 also reads a DualSense or DualSense Edge directly, for when Steam Input is\n"
+                    "; off and the game runs the pad's haptics and triggers itself. The combos keep\n"
+                    "; their Xbox names: LB is L1, RB is R1, LS and RS are L3 and R3, A is Cross,\n"
+                    "; B is Circle, X is Square, Y is Triangle, Back is Create, Start is Options.\n"
+                    "; The game still sees the stick click of a combo pressed on a pad read this\n"
+                    "; way. Takes effect next start.\n"
+                    "NativeDualSense=%d\n\n",
+                    v.nativeDualSense ? 1 : 0);
             fprintf(f,
                     "; ------------------------------------------------------------------ sizes\n\n"
                     "; Size changes take effect the next time the game starts.\n\n"
@@ -456,6 +466,7 @@ namespace psm::Settings
                 else if (_stricmp(key, "DebugLog") == 0) out.debugLog = atoi(val) != 0;
                 else if (_stricmp(key, "LeaveCapacityAlone") == 0) out.leaveCapacityAlone = atoi(val) != 0;
                 else if (_stricmp(key, "HideKeysWithModifier") == 0) out.hideKeysWithModifier = atoi(val) != 0;
+                else if (_stricmp(key, "NativeDualSense") == 0) out.nativeDualSense = atoi(val) != 0;
                 // Test build 1 wrote these three before sizes went per storage.
                 else if (_stricmp(key, "HousingChests1000") == 0) { for (int i = 1; i <= 4; ++i) out.slots[i] = atoi(val) ? 1000 : 0; }
                 else if (_stricmp(key, "CampStorage1000") == 0) { for (int i = 5; i <= 8; ++i) out.slots[i] = atoi(val) ? 1000 : 0; }
@@ -682,6 +693,7 @@ namespace psm::Settings
                      v.hideKeysWithModifier ? 1 : 0, KeyText(v.hideKeysToggleKey, b, sizeof b), v.leaveCapacityAlone ? 1 : 0,
                      v.privateStorageExpansions);
             if (v.stackMultiplier > 1) LOG_NOTE("[settings] StackMultiplier=%d", v.stackMultiplier);
+            if (v.nativeDualSense) LOG_NOTE("[settings] NativeDualSense=1");
             if (v.autoStore)
             {
                 char to[128] = "";
