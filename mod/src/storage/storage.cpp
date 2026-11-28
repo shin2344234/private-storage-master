@@ -259,10 +259,21 @@ namespace psm::storage
             __try { static_cast<PhaseFn>(reinterpret_cast<void*>(A.requestPhase))(pm, phase, on ? 1 : 0); return true; }
             __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
         }
-        bool InputBlockGuarded(uintptr_t mgr, uint64_t key, uint32_t mode)
+        // Set around the mod's own InputBlock calls, which pass through the hook,
+        // so the hook can tell them from the game's.
+        thread_local bool t_ownInputBlock = false;
+
+        bool InputBlockCall(uintptr_t mgr, uint64_t key, uint32_t mode)
         {
             __try { static_cast<InputBlockFn>(reinterpret_cast<void*>(A.inputBlockSet))(mgr, &key, mode); return true; }
             __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        }
+        bool InputBlockGuarded(uintptr_t mgr, uint64_t key, uint32_t mode)
+        {
+            t_ownInputBlock = true;
+            const bool ok = InputBlockCall(mgr, key, mode);
+            t_ownInputBlock = false;
+            return ok;
         }
 
         bool Post(uint8_t kind, uint64_t stageId, const SsNode* idText, Sub* extra, uint32_t extraCount)
@@ -284,8 +295,49 @@ namespace psm::storage
             return ok;
         }
 
+        // Set when StageManager() found the manager through the sequencer
+        // component, so the hook can say once whether the game's own InputBlock
+        // names the same one.
+        std::atomic<uintptr_t> g_stageMgrFromComponent{0};
+        std::atomic<bool>      g_stageMgrCompared{false};
+
+        // The actor's sequencer component holds the stage manager one pointer
+        // further in: [actor+0x68] is an array of components by type, and
+        // ClientSelfSequencerActorComponent keeps the manager it builds at +0x18
+        // (3732 and 3840). Both vtables are checked, so nothing else in the
+        // array is taken for them. Components keep their actor at +0x08 (the
+        // inventory holder's does), and the log says whether this one does, but
+        // that is not required: which of the user actor and the character owns
+        // the component has not been seen in a log yet.
+        uintptr_t StageManagerFromComponent(uintptr_t owner, const char* ownerName)
+        {
+            uintptr_t comps = 0, v = 0;
+            if (!A.seqComponentVtable || !owner || !mem::ReadPtr(owner + 0x68, &comps) || !comps) return 0;
+            for (unsigned off = 0; off < 0x800; off += 8)
+            {
+                uintptr_t comp = 0, back = 0;
+                if (!mem::ReadPtr(comps + off, &comp) || !mem::ReadPtr(comp, &v) || v != A.seqComponentVtable) continue;
+                mem::ReadPtr(comp + 8, &back);
+                for (unsigned f = 0x10; f < 0x80; f += 8)
+                {
+                    uintptr_t q = 0;
+                    if (!mem::ReadPtr(comp + f, &q) || !mem::ReadPtr(q, &v) || v != A.stageMgrVtable) continue;
+                    LOG_NOTE("[storage] stage manager found through the %s's sequencer component (component +0x%X, manager at +0x%X, %s), before the game had named it",
+                             ownerName, off, f, back == owner ? "the component names this actor" : "the component names another actor");
+                    g_stageMgrFromComponent = q;
+                    return q;
+                }
+                LOG_ERR("[storage] the %s's sequencer component (+0x%X) holds no stage manager", ownerName, off);
+                return 0;
+            }
+            return 0;
+        }
+
         // The player's ClientSequencerStageManager. The game's own InputBlock calls
-        // name it; failing that, look in the user actor and controlled character.
+        // name it; failing that, look in the user actor and controlled character,
+        // first for a direct pointer and then through the sequencer component.
+        // Before #37 only the direct look existed, and it never reaches the
+        // manager, so the keys stayed dead until the game opened a menu.
         uintptr_t StageManager()
         {
             uintptr_t known = g_stageMgr.load(), v = 0;
@@ -311,6 +363,15 @@ namespace psm::storage
                     }
                 }
             }
+            const char* const names[2] = {"user actor", "character"};
+            for (int i = 0; i < 2; ++i)
+            {
+                const uintptr_t q = StageManagerFromComponent(owners[i], names[i]);
+                if (!q) continue;
+                g_stageMgr = q;
+                return q;
+            }
+            if (!A.seqComponentVtable) LOG_ERR("[storage] no stage manager yet, and the sequencer component's vtable was not found to look for one");
             return 0;
         }
 
@@ -643,7 +704,18 @@ namespace psm::storage
         uintptr_t __fastcall hkInputBlock(uintptr_t mgr, uintptr_t keyPtr, uintptr_t mode, uintptr_t r9)
         {
             uintptr_t vt = 0;
-            if (mem::ReadPtr(mgr, &vt) && vt == A.stageMgrVtable && g_stageMgr.load() != mgr) g_stageMgr = mgr;
+            if (mem::ReadPtr(mgr, &vt) && vt == A.stageMgrVtable)
+            {
+                // Once a session: does the game block input on the manager the
+                // component lookup found? The mod's own calls are left out.
+                const uintptr_t found = g_stageMgrFromComponent.load();
+                if (found && !t_ownInputBlock && !g_stageMgrCompared.exchange(true))
+                {
+                    if (found == mgr) LOG_NOTE("[storage] the game's InputBlock names the same stage manager the sequencer component gave");
+                    else LOG_ERR("[storage] the game's InputBlock names a different stage manager from the one the sequencer component gave; using the game's");
+                }
+                if (g_stageMgr.load() != mgr) g_stageMgr = mgr;
+            }
             return static_cast<Fn4>(oInputBlock)(mgr, keyPtr, mode, r9);
         }
 

@@ -19,6 +19,11 @@ namespace psm::addr
         uintptr_t warehouseVtable = 0;
         uintptr_t eventWrapVtable = 0;
         uintptr_t stageMgrVtable = 0;
+        // ClientSelfSequencerActorComponent. The actor's component array at
+        // [actor+0x68] holds it (type 0x15, +0xA8 on 3732 and 3840), and it keeps
+        // the stage manager at +0x18. Optional: without it the stage manager is
+        // known only once the game calls InputBlock.
+        uintptr_t seqComponentVtable = 0;
         uintptr_t eventManagerGlobal = 0;
         uintptr_t actorManagerGlobal = 0;
         // Structure offsets that have moved in game updates before, and so are

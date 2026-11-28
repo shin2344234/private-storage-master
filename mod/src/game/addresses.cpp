@@ -325,6 +325,7 @@ namespace psm::addr
         s.eventWrapVtable = Vtable("StageChartUIControl event wrap",
             ".?AV?$UIEventWrap@$$CBVActorKey@pa@@AEBVstaticstringA@2@AEBV32@AEBVSequencerStageId@2@AEBVStageChartUIControlCommandData@2@XXXX@pa@@");
         s.stageMgrVtable = Vtable("ClientSequencerStageManager", ".?AVClientSequencerStageManager@pa@@");
+        s.seqComponentVtable = Vtable("ClientSelfSequencerActorComponent", ".?AVClientSelfSequencerActorComponent@pa@@");
         if (s.warehouseVtable) s.warehouseHandler = WarehouseHandler(s.warehouseVtable);
 
         // The phase manager's mode and current-screen bytes. The screen was +0x29
