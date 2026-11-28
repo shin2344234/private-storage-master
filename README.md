@@ -6,6 +6,15 @@ own warehouse screen, and sets each storage's size up to 1,460 slots. Built for
 the Crimson Desert DLC update, exe 1.0.0.3392 through 1.0.0.3840 (2.06.00).
 For 2.02.00 to 2.03.02, use 1.1.7.
 
+New in 1.1.18: the storage keys work right after a save loads on 2.06.00.
+On exe 1.0.0.3840 the game names the player's stage manager only once a menu
+has opened, so until then every key failed with "the player's stage manager
+was not found". The plugin now finds it through the player's sequencer
+component. Reported by Reeeeezaks. NativeDualSense=1 in the ini lets the
+controller combos work on a DualSense or DualSense Edge with Steam Input off,
+which on7in3 asked for. It is off by default. This release is not tested in
+play.
+
 New in 1.1.17: the GitHub source zip no longer holds `release.json` or the old
 test builds. Definitive Mod Manager read that `release.json` as a broken JSON
 patch and refused the whole download. The source zip is still not an install,
@@ -133,11 +142,11 @@ storing on it asks the game to move items the way the warehouse screen does,
 and the game saves that as it would any move. Every line is here to read or
 build yourself.
 
-SHA-256 for 1.1.17:
+SHA-256 for 1.1.18:
 
-    28213a2df63d1e740dbbf16cf153ceb13be317ba6094d8d0a61592585a00b076  PrivateStorageMaster-1.1.17-DMM.zip
-    68915416eb2adbdcf63d0b7721609d676f8b80ca12c9e01c3a90b235ae0fc3d0  PrivateStorageMaster-1.1.17.zip
-    e0e0e2a30be26675aa138fe027cf2ddb71507990e921594643f5935b20e3eca6  PrivateStorageMaster.asi
+    3e1abf4f27daff1b789dba016cbe1f67eab6d227293715cba1e855ad59889638  PrivateStorageMaster-1.1.18-DMM.zip
+    f906388bdae9b75b299477a1239320d010b2455fc7cce1ef5f5a78081446c3d3  PrivateStorageMaster-1.1.18.zip
+    b5d22fcf8277184dd3e981da0ae7ca5f38e2a128af40491aab509405211390e6  PrivateStorageMaster.asi
 
 ## Discord and Patreon
 
