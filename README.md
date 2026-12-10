@@ -3,8 +3,17 @@
 A Crimson Desert plugin that opens Private Storage, the housing chests, the
 camp bins, Camp Provisions and Abyss gear storage from anywhere, in the game's
 own warehouse screen, and sets each storage's size up to 1,460 slots. Built for
-the Crimson Desert DLC update, exe 1.0.0.3392 through 1.0.0.3840 (2.06.00).
+the Crimson Desert DLC update, exe 1.0.0.3392 through 1.0.0.3999 (2.07.00).
 For 2.02.00 to 2.03.02, use 1.1.7.
+
+New in 1.1.19: the plugin runs on 2.07.00, exe 1.0.0.3999. That update took
+the class names the plugin looked up out of the exe, so it now finds the stage,
+event and inventory classes another way, and one field read changed shape. The
+old lookup still goes first, so 3392 to 3850 work as before. A first start that
+imported bindings from PrivateStorageAnywhere could leave the first five
+storages unbound, while Ctrl+F6 and up worked. Those five now get Ctrl+F1 to
+Ctrl+F5 after the import. Reported by thedude1693. Played on 3999 by the
+author.
 
 New in 1.1.18: the storage keys work right after a save loads on 2.06.00.
 On exe 1.0.0.3840 the game names the player's stage manager only once a menu
@@ -142,11 +151,11 @@ storing on it asks the game to move items the way the warehouse screen does,
 and the game saves that as it would any move. Every line is here to read or
 build yourself.
 
-SHA-256 for 1.1.18:
+SHA-256 for 1.1.19:
 
-    3e1abf4f27daff1b789dba016cbe1f67eab6d227293715cba1e855ad59889638  PrivateStorageMaster-1.1.18-DMM.zip
-    f906388bdae9b75b299477a1239320d010b2455fc7cce1ef5f5a78081446c3d3  PrivateStorageMaster-1.1.18.zip
-    b5d22fcf8277184dd3e981da0ae7ca5f38e2a128af40491aab509405211390e6  PrivateStorageMaster.asi
+    34e473f481e7bb4f66c9790dbd3752808b90affc2a94c52a069242f1c033a519  PrivateStorageMaster-1.1.19-DMM.zip
+    cae560f35d37d07be773bf4f204483f8481cd9a3a063cc572de3672bcc3b1bd4  PrivateStorageMaster-1.1.19.zip
+    af9511d088ea3ffaaeabe787dc7fb672fa5a64274f70c79e9d3a032984e43fdf  PrivateStorageMaster.asi
 
 ## Discord and Patreon
 
