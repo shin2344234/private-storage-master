@@ -160,6 +160,19 @@ namespace psm::Settings
         // ---------------------------------------------------------------- import
         uint8_t Hex8(const char* s) { return static_cast<uint8_t>(strtoul(s, nullptr, 16) & 0xFF); }
 
+        // The keys PrivateStorageAnywhere shipped with, no modifier, in kInfo order.
+        // Its later builds used F4 to F9 (Symbol took F8, so Collecting is F9); the
+        // earlier ones F6 to F9 and Num0. A storage still on one of these was never
+        // rebound by the player, so it takes this mod's default instead.
+        const uint8_t kOldDefaultKeys[5][2] = {
+            {VK_F4, VK_F6}, {VK_F5, VK_F7}, {VK_F6, VK_F8}, {VK_F7, VK_F9}, {VK_F9, VK_NUMPAD0}};
+
+        bool OldDefault(int i, uint8_t vk, uint8_t mod)
+        {
+            if (i < 0 || i >= 5 || mod) return false;
+            return vk == kOldDefaultKeys[i][0] || vk == kOldDefaultKeys[i][1];
+        }
+
         void ImportOld(Values& out)
         {
             const std::string file = Paths::FileUtf8(L"PrivateStorageAnywhere.ini");
@@ -179,12 +192,26 @@ namespace psm::Settings
                 if (!s.oldKey) continue;
                 char name[64];
 
+                // A key the old file does not have keeps this mod's default. Only a
+                // key that is there, 00 included, replaces it.
                 snprintf(name, sizeof name, "%sHotkey", s.oldKey);
-                const uint8_t vk = Hex8(get(name, "00"));
+                const bool haveKey = *get(name, "") != 0;
+                const uint8_t vk = Hex8(v);
                 snprintf(name, sizeof name, "%sModifier", s.oldKey);
                 const uint8_t mod = Hex8(get(name, "00"));
                 KeyBind kb{};
-                if (vk && Bindable(vk))
+                if (!haveKey)
+                {
+                    kb = out.key[i];
+                    LOG_NOTE("[settings] import: no %sHotkey in the old file, so %s keeps %s", s.oldKey, s.key, s.defKey);
+                }
+                else if (vk && OldDefault(i, vk, mod))
+                {
+                    kb = out.key[i];
+                    LOG_NOTE("[settings] import: %sHotkey=%02X is the old mod's default, so %s takes this mod's %s", s.oldKey,
+                             vk, s.key, s.defKey);
+                }
+                else if (vk && Bindable(vk))
                 {
                     kb.vk = vk;
                     if (mod == VK_CONTROL || mod == VK_LCONTROL || mod == VK_RCONTROL) kb.mods = kModCtrl;
@@ -199,7 +226,8 @@ namespace psm::Settings
                 out.key[i] = kb;
 
                 snprintf(name, sizeof name, "%sControllerButton", s.oldKey);
-                const uint16_t button = static_cast<uint16_t>(strtoul(get(name, "0000"), nullptr, 16));
+                if (!*get(name, "")) continue;   // no pad entry: keep this mod's default
+                const uint16_t button = static_cast<uint16_t>(strtoul(v, nullptr, 16));
                 snprintf(name, sizeof name, "%sControllerModifier", s.oldKey);
                 const uint16_t modifier = static_cast<uint16_t>(strtoul(get(name, "0000"), nullptr, 16));
                 PadBind pb{};

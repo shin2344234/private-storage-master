@@ -27,7 +27,8 @@ for a DualSense with Steam Input off. It is not tested in play.
 
 1. Remove PrivateStorageAnywhere.asi from bin64 and disable it in your mod
    manager. Leave its ini in place for the first launch so your bindings are
-   copied over.
+   copied over. A storage still on that mod's default key gets Ctrl+F1 to
+   Ctrl+F5 instead, and one the old ini has no key for keeps its default.
 2. Ultimate ASI Loader must be in bin64 next to CrimsonDesert.exe. If it is
    named version.dll and nothing loads, rename it to winmm.dll.
 3. With the game closed, copy PrivateStorageMaster.asi into bin64.
