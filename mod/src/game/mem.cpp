@@ -403,6 +403,18 @@ namespace psm::mem
         return n;
     }
 
+    int FindQwords(uint64_t value, uintptr_t* out, int max)
+    {
+        int n = 0;
+        for (const auto& sp : Spans())
+        {
+            for (uintptr_t p = (sp.first + 7) & ~7ull; p + 8 <= sp.second && n < max; p += 8)
+                if (*reinterpret_cast<const uint64_t*>(p) == value) out[n++] = p;
+            if (n >= max) break;
+        }
+        return n;
+    }
+
     // outAll collects every global holding one of these vtables instead of
     // stopping at the first. There is more than one ClientActorManager in
     // memory and the first found is not necessarily the live one.

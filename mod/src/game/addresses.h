@@ -24,6 +24,8 @@ namespace psm::addr
         // the stage manager at +0x18. Optional: without it the stage manager is
         // known only once the game calls InputBlock.
         uintptr_t seqComponentVtable = 0;
+        uintptr_t seqComponentVtable2 = 0;   // 3999: a second class is built the same way, either is accepted
+        bool      eventWrapFromSlot = false; // no RTTI: the event wrap is whatever UIEventManager's slot holds
         uintptr_t eventManagerGlobal = 0;
         uintptr_t actorManagerGlobal = 0;
         // Structure offsets that have moved in game updates before, and so are
@@ -32,6 +34,10 @@ namespace psm::addr
         unsigned  phaseScreenOff = 0;   // phase manager + this = the current screen byte
         unsigned  phaseQueuedOff = 0;   // phase manager + this = the count of queued phase requests
         unsigned  eventWrapOff = 0;     // UIEventManager + this = the StageChartUIControl wrap
+        // The phase manager's [pm+0x10] object has a byte RequestPhase sets to 1 and the
+        // gate reads as "blocked": +0xA0 up to 1.0.0.3850, +0x98 on 3999. Read out of
+        // RequestPhase; 0xA0 when that fails.
+        unsigned  procBlockedOff = 0xA0;
         // Names of what ResolveStorage could not find, comma separated, for the
         // one line that tells the player why the storage keys are off.
         char      missing[192] = {};

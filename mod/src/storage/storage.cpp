@@ -246,6 +246,9 @@ namespace psm::storage
         {
             uintptr_t mgr = 0, wrap = 0, vt = 0;
             if (!mem::ReadPtr(A.eventManagerGlobal, &mgr) || !mem::ReadPtr(mgr + A.eventWrapOff, &wrap) || !mem::ReadPtr(wrap, &vt)) return 0;
+            // Without RTTI (3999) there is no vtable to compare, and the slot was picked
+            // by the registration's own name, so any object with a vtable in the game is it.
+            if (A.eventWrapFromSlot) return mem::InImage(vt) ? wrap : 0;
             return vt == A.eventWrapVtable ? wrap : 0;
         }
 
@@ -316,7 +319,7 @@ namespace psm::storage
             for (unsigned off = 0; off < 0x800; off += 8)
             {
                 uintptr_t comp = 0, back = 0;
-                if (!mem::ReadPtr(comps + off, &comp) || !mem::ReadPtr(comp, &v) || v != A.seqComponentVtable) continue;
+                if (!mem::ReadPtr(comps + off, &comp) || !mem::ReadPtr(comp, &v) || (v != A.seqComponentVtable && (!A.seqComponentVtable2 || v != A.seqComponentVtable2))) continue;
                 mem::ReadPtr(comp + 8, &back);
                 for (unsigned f = 0x10; f < 0x80; f += 8)
                 {
@@ -383,7 +386,7 @@ namespace psm::storage
             mem::Read8(pm + A.phaseModeOff, &mode);
             mem::Read8(pm + A.phaseScreenOff, &screen);
             mem::Read32(pm + A.phaseQueuedOff, &queued);
-            if (mem::ReadPtr(pm + 0x10, &proc)) mem::Read8(proc + 0xA0, &blocked);
+            if (mem::ReadPtr(pm + 0x10, &proc)) mem::Read8(proc + A.procBlockedOff, &blocked);
             snprintf(why, cap, "mode %u screen 0x%02X queued %u blocked %u", mode, screen, queued, blocked);
             return mode == 4 && screen == kScreenIngame && queued == 0 && proc && blocked == 0;
         }

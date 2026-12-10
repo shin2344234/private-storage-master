@@ -62,6 +62,25 @@ namespace psm::addr
             "48 89 5C 24 08 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 30 8B EA 48 8B F1 3B 51 ?? 0F 83 ?? ?? ?? ?? 48 8B 49 08 E8 ?? ?? ?? ?? "
             "84 C0 0F 84 ?? ?? ?? ?? 48 8D 3C 6D 00 00 00 00 48 03 FD 48 C1 E7 ?? 48 03 7E ??";
 
+        // The layout inside one copy of the shared lookup (see above).
+        bool ReadSharedLayout(uintptr_t fn, Capacity& c)
+        {
+            uint8_t count = 0, shift = 0, array = 0, rec = 0;
+            int hits = 0;
+            const uintptr_t recTest = UniqueWithin(fn + 0x40, 0xC0, "48 83 7F ?? 00 75", &hits);
+            if (!mem::Read8(fn + 27, &count) || !mem::Read8(fn + 65, &shift) || !mem::Read8(fn + 69, &array) || shift != 4 || !recTest ||
+                !mem::Read8(recTest + 3, &rec))
+                return false;
+            c.invMgrCount = count;
+            c.invMgrArray = array;
+            c.invMgrStride = 3u << shift;
+            c.invMgrEntryRec = rec;
+            // The name node sits at entry+8: the table loader stores the staticstringA
+            // it just read there, a key u16 at +0 and the body offset and size after it.
+            c.invMgrEntryName = 8;
+            return true;
+        }
+
         bool SharedLookupVisit(uintptr_t hit, void* p)
         {
             auto* x = static_cast<LayoutCtx*>(p);
@@ -73,23 +92,14 @@ namespace psm::addr
                 if (!mem::Read8(hit + k, &op) || op != 0xE8 || !mem::Read32(hit + k + 1, &rel)) continue;
                 const uintptr_t fn = hit + k + 5 + static_cast<int32_t>(rel);
                 if (!mem::InImage(fn) || !mem::MatchAt(fn, kSharedLookup)) continue;
-                uint8_t count = 0, shift = 0, array = 0, rec = 0;
-                int hits = 0;
-                const uintptr_t recTest = UniqueWithin(fn + 0x40, 0xC0, "48 83 7F ?? 00 75", &hits);
-                if (!mem::Read8(fn + 27, &count) || !mem::Read8(fn + 65, &shift) || !mem::Read8(fn + 69, &array) || shift != 4 || !recTest ||
-                    !mem::Read8(recTest + 3, &rec))
-                    continue;
-                x->c->invMgrCount = count;
-                x->c->invMgrArray = array;
-                x->c->invMgrStride = 3u << shift;
-                x->c->invMgrEntryRec = rec;
-                // The name node sits at entry+8: the table loader stores the staticstringA
-                // it just read there, a key u16 at +0 and the body offset and size after it.
-                x->c->invMgrEntryName = 8;
+                if (!ReadSharedLayout(fn, *x->c)) continue;
                 return true;
             }
             return false;
         }
+
+        uintptr_t FunctionEntry(uintptr_t inside);
+        bool InvMgrByCode(Capacity& c, uintptr_t reader);
 
         void ManagerLayout(Capacity& c)
         {
@@ -142,7 +152,9 @@ namespace psm::addr
             uintptr_t vt[4] = {};
             const int n = mem::FindVtablesByName(decorated, vt, 4);
             if (n == 1) { LOG("[addr] %s vtable +%llX", what, R(vt[0])); return vt[0]; }
-            LOG_ERR("[addr] %s: %d vtables named %s, expected one", what, n, decorated);
+            // Not an error on its own: 3999 has no RTTI for the game's classes, and the
+            // callers that have a fallback use it. Whatever has none reports itself.
+            LOG_NOTE("[addr] %s: %d vtables named %s, expected one", what, n, decorated);
             return 0;
         }
 
@@ -183,6 +195,206 @@ namespace psm::addr
                 if (mem::MatchAt(from + i, pattern) && !hits++) hit = from + i;
             *hitsOut = hits;
             return hits == 1 ? hit : 0;
+        }
+
+        // ---- Finding things without RTTI (1.0.0.3999) -------------------------
+        // 3999 dropped the game's own RTTI, so a vtable can no longer be found by
+        // its class name. What is left is code. A constructor stores its vtable
+        // with a lea just before a run of field initialisers, and a manager's
+        // global is loaded in front of every call to its lookup.
+
+        // Call sites (E8 rel32) whose target is one of up to 8 functions.
+        struct CallSites
+        {
+            uintptr_t targets[8];
+            int nTargets;
+            uintptr_t sites[512];
+            uintptr_t target[512];
+            int n;
+        };
+
+        bool CallVisit(uintptr_t hit, void* p)
+        {
+            auto* x = static_cast<CallSites*>(p);
+            const uintptr_t t = hit + 5 + static_cast<int32_t>(*reinterpret_cast<const uint32_t*>(hit + 1));
+            for (int i = 0; i < x->nTargets; ++i)
+                if (t == x->targets[i] && x->n < 512)
+                {
+                    x->sites[x->n] = hit;
+                    x->target[x->n++] = t;
+                    break;
+                }
+            return false;
+        }
+
+        // Reads the whole image once; the result is in x. The caller owns the
+        // 8 KB struct, which does not go on the stack.
+        void FindCallSites(CallSites& x) { mem::FindIf("E8 ?? ?? ?? ??", CallVisit, &x); }
+
+        // The inventory manager's lookup function, found as the shared-lookup copy
+        // that the InventoryInfo reader sits three calls below:
+        // reader <- loader <- lazy loader <- lookup.
+        uintptr_t LookupAboveReader(uintptr_t reader)
+        {
+            static CallSites cs;
+            uintptr_t frontier[8] = {reader};
+            int nf = 1;
+            uintptr_t found = 0;
+            int foundN = 0;
+            for (int depth = 0; depth < 4 && nf; ++depth)
+            {
+                cs.nTargets = nf;
+                for (int i = 0; i < nf; ++i) cs.targets[i] = frontier[i];
+                cs.n = 0;
+                FindCallSites(cs);
+                nf = 0;
+                for (int i = 0; i < cs.n; ++i)
+                {
+                    const uintptr_t e = FunctionEntry(cs.sites[i]);
+                    if (!e) continue;
+                    if (mem::MatchAt(e, kSharedLookup))
+                    {
+                        if (e != found) { found = e; ++foundN; }
+                        continue;
+                    }
+                    bool have = false;
+                    for (int k = 0; k < nf; ++k) have = have || frontier[k] == e;
+                    if (!have && nf < 8) frontier[nf++] = e;
+                }
+                if (foundN) break;
+            }
+            return foundN == 1 ? found : 0;
+        }
+
+        // The global the manager's lookup is called on: loaded into rcx just before
+        // most of the lookup's callers.
+        uintptr_t GlobalBeforeCalls(uintptr_t lookup)
+        {
+            static CallSites cs;
+            cs.nTargets = 1;
+            cs.targets[0] = lookup;
+            cs.n = 0;
+            FindCallSites(cs);
+            uintptr_t gs[8] = {};
+            int counts[8] = {};
+            int loads = 0;
+            for (int i = 0; i < cs.n; ++i)
+                for (unsigned k = 7; k < 0x31; ++k)
+                    if (mem::MatchAt(cs.sites[i] - k, "48 8B 0D ?? ?? ?? ??"))
+                    {
+                        const uintptr_t g = mem::RipAt(cs.sites[i] - k, 7);
+                        int j = 0;
+                        while (j < 8 && gs[j] && gs[j] != g) ++j;
+                        if (j < 8) { gs[j] = g; ++counts[j]; }
+                        ++loads;
+                        break;
+                    }
+            int best = 0;
+            for (int j = 1; j < 8; ++j) if (counts[j] > counts[best]) best = j;
+            // Nearly every caller has to agree. The manager has hundreds of them.
+            if (!gs[best] || counts[best] < 8 || counts[best] * 10 < loads * 9 || !mem::InImage(gs[best])) return 0;
+            LOG("[addr] the lookup at +%llX has %d callers, %d of %d loads name the same global", R(lookup), cs.n, counts[best], loads);
+            return gs[best];
+        }
+
+        struct SetterCtx { uintptr_t global, found; int n; };
+        bool SetterVisit(uintptr_t hit, void* p)
+        {
+            auto* x = static_cast<SetterCtx*>(p);
+            if (mem::RipAt(hit, 7) == x->global && !x->n++) x->found = hit;   // mov [rip+g], rcx; ret
+            return false;
+        }
+
+        // The vtable whose slot 2 stores the manager into its global and whose slot 3
+        // clears it (the shapes the RTTI path checks), found from slot 2's address.
+        uintptr_t VtableOfGlobalSetter(uintptr_t g)
+        {
+            SetterCtx sc{g, 0, 0};
+            mem::FindIf("48 89 0D ?? ?? ?? ?? C3", SetterVisit, &sc);
+            if (sc.n != 1) { LOG_ERR("[addr] %d functions store into the InventoryInfoManager global, expected one", sc.n); return 0; }
+            uintptr_t at[16];
+            const int n = mem::FindQwords(sc.found, at, 16);
+            // A base class's vtable can share both slots with the manager's own (two
+            // tables do on 3850 and 3999). The manager overrides slot 8, the base
+            // leaves it at the same do-nothing stub as slot 5.
+            uintptr_t vt = 0;
+            int ok = 0, overriding = 0;
+            for (int i = 0; i < n; ++i)
+            {
+                uintptr_t clear = 0, s5 = 0, s8 = 0;
+                if (!mem::ReadPtr(at[i] + 8, &clear) || !mem::MatchAt(clear, "48 C7 05 ?? ?? ?? ?? 00 00 00 00 C3")) continue;
+                uint32_t d = 0;
+                mem::Read32(clear + 3, &d);
+                if (clear + 11 + static_cast<int32_t>(d) != g) continue;
+                ++ok;
+                if (!mem::ReadPtr(at[i] + 8 * 3, &s5) || !mem::ReadPtr(at[i] + 8 * 6, &s8) || s5 == s8) continue;
+                vt = at[i] - 16;
+                ++overriding;
+            }
+            if (ok == 1 && !overriding)
+            {
+                for (int i = 0; i < n; ++i)
+                {
+                    uintptr_t clear = 0;
+                    if (mem::ReadPtr(at[i] + 8, &clear) && mem::MatchAt(clear, "48 C7 05 ?? ?? ?? ?? 00 00 00 00 C3")) { vt = at[i] - 16; overriding = 1; }
+                }
+            }
+            if (overriding != 1) { LOG_ERR("[addr] %d tables list the InventoryInfoManager global's setter in slot 2 (%d override slot 8), expected one", ok, overriding); return 0; }
+            return vt;
+        }
+
+        bool InvMgrByCode(Capacity& c, uintptr_t reader)
+        {
+            const uintptr_t lookup = LookupAboveReader(reader);
+            if (!lookup) { LOG_ERR("[addr] no shared lookup sits above the InventoryInfo reader"); return false; }
+            const uintptr_t g = GlobalBeforeCalls(lookup);
+            if (!g) { LOG_ERR("[addr] the callers of the lookup at +%llX do not agree on a manager global", R(lookup)); return false; }
+            if (!ReadSharedLayout(lookup, c)) { LOG_ERR("[addr] the lookup at +%llX does not have the table layout the mod reads", R(lookup)); return false; }
+            const uintptr_t vt = VtableOfGlobalSetter(g);
+            if (!vt) return false;
+            c.invMgrGlobal = g;
+            c.invMgrVtable = vt;
+            LOG("[addr] InventoryInfoManager found without RTTI: global +%llX, vtable +%llX, lookup +%llX", R(g), R(vt), R(lookup));
+            return true;
+        }
+
+        // Vtables stored by `lea reg, [rip+vt]` at +leaOff of every hit. All hits that
+        // name a vtable are collected, at most 4 distinct.
+        struct LeaCtx { unsigned leaOff; uintptr_t vt[4]; int n; };
+        bool LeaVisit(uintptr_t hit, void* p)
+        {
+            auto* x = static_cast<LeaCtx*>(p);
+            const uintptr_t vt = mem::RipAt(hit + x->leaOff, 7);
+            if (!mem::InImage(vt)) return false;
+            for (int i = 0; i < x->n; ++i) if (x->vt[i] == vt) return false;
+            if (x->n < 4) x->vt[x->n++] = vt;
+            return false;
+        }
+
+        // The stage manager's constructor stores its vtable and then zeroes a run of
+        // fields from +0x178, with 0xFFFFFFFF at +0x18C. It matches once on 3850 and 3999.
+        uintptr_t StageManagerVtableByCtor()
+        {
+            LeaCtx lc{0, {}, 0};
+            mem::FindIf("48 8D 05 ?? ?? ?? ?? 48 89 01 45 31 F6 4C 89 B1 78 01 00 00 4C 89 B1 80 01 00 00 44 89 B1 88 01 00 00 "
+                        "C7 81 8C 01 00 00 FF FF FF FF", LeaVisit, &lc);
+            if (lc.n != 1) { LOG_ERR("[addr] the stage manager's constructor names %d vtables, expected one", lc.n); return 0; }
+            LOG("[addr] ClientSequencerStageManager vtable +%llX, from its constructor", R(lc.vt[0]));
+            return lc.vt[0];
+        }
+
+        // The sequencer actor component is built as a 0x20-byte object, stored under
+        // component type 0x15. Two classes are built that way (the other probably
+        // belongs to another actor), so both vtables are kept and either is accepted:
+        // the stage manager's own vtable is still checked behind it.
+        int SequencerComponentVtablesByCtor(uintptr_t* out)
+        {
+            LeaCtx lc{21, {}, 0};
+            mem::FindIf("66 89 5F 10 88 5F 12 48 8D 05 ?? ?? ?? ?? 48 89 07 48 89 5F 18 48 8D 05 ?? ?? ?? ?? 48 89 07 EB 03 48 8B FB "
+                        "48 89 5D 58 48 8B C3 48 85 FF 48 0F 45 C7 48 89 45 58 4C 8D 4D 58 41 B8 15 00 00 00", LeaVisit, &lc);
+            for (int i = 0; i < lc.n && i < 2; ++i) out[i] = lc.vt[i];
+            if (lc.n) LOG("[addr] ClientSelfSequencerActorComponent vtable candidates: %d, first +%llX, from the constructors", lc.n, R(lc.vt[0]));
+            return lc.n > 2 ? 0 : lc.n;
         }
 
         // The Warehouse2 packet handler opens with mov rbx, r9 (the packet) and
@@ -326,6 +538,23 @@ namespace psm::addr
             ".?AV?$UIEventWrap@$$CBVActorKey@pa@@AEBVstaticstringA@2@AEBV32@AEBVSequencerStageId@2@AEBVStageChartUIControlCommandData@2@XXXX@pa@@");
         s.stageMgrVtable = Vtable("ClientSequencerStageManager", ".?AVClientSequencerStageManager@pa@@");
         s.seqComponentVtable = Vtable("ClientSelfSequencerActorComponent", ".?AVClientSelfSequencerActorComponent@pa@@");
+        // 1.0.0.3999 and later: no RTTI for these. The stage manager and the
+        // component come from their constructors. The event wrap has nothing to
+        // find it by, and its slot is already picked by name below, so it is taken
+        // from the object in that slot (EventWrap in storage.cpp).
+        if (!s.stageMgrVtable) s.stageMgrVtable = StageManagerVtableByCtor();
+        if (!s.seqComponentVtable)
+        {
+            uintptr_t vts[2] = {};
+            const int n = SequencerComponentVtablesByCtor(vts);
+            s.seqComponentVtable = n > 0 ? vts[0] : 0;
+            s.seqComponentVtable2 = n > 1 ? vts[1] : 0;
+        }
+        if (!s.eventWrapVtable)
+        {
+            s.eventWrapFromSlot = true;
+            LOG_NOTE("[addr] no RTTI for the StageChartUIControl event wrap, so the object in its UIEventManager slot is taken as it is");
+        }
         if (s.warehouseVtable) s.warehouseHandler = WarehouseHandler(s.warehouseVtable);
 
         // The phase manager's mode and current-screen bytes. The screen was +0x29
@@ -352,6 +581,26 @@ namespace psm::addr
                 s.phaseModeOff = mode;
                 LOG("[addr] phase manager mode byte at +0x%02X, screen byte at +0x%02X", mode, screen);
             }
+        }
+
+        // The byte RequestPhase sets on the phase manager's process object ([pm+0x10]) once
+        // it has queued a request, which the open gate reads as "blocked". It moved
+        // from +0xA0 to +0x98 on 3999. The store is the one right after the call that
+        // takes the lock:
+        //   mov rbx, [r14+0x10]; mov [rsp+x], rbx; mov rax, [rbx]; mov rcx, rbx
+        //   call [rax+8]; nop; mov byte [rbx + off], 1
+        if (s.requestPhase)
+        {
+            int hits = 0;
+            const uintptr_t st = UniqueWithin(s.requestPhase, 0x200, "49 8B 5E 10 48 89 5C 24 ?? 48 8B 03 48 8B CB FF 50 08 90 C6 83 ?? ?? 00 00 01", &hits);
+            uint32_t off = 0;
+            if (st && mem::Read32(st + 21, &off) && off >= 0x40 && off < 0x400)
+            {
+                s.procBlockedOff = off;
+                LOG("[addr] phase manager process blocked byte at +0x%X", off);
+            }
+            else
+                LOG_NOTE("[addr] RequestPhase has no blocked-byte store of the known shape (%d places), using +0x%X", hits, s.procBlockedOff);
         }
 
         // The phase manager's queue of phase requests, an array and its count
@@ -409,7 +658,7 @@ namespace psm::addr
         miss(s.actorManagerGlobal, "ActorManager");
         miss(s.warehouseVtable, "Warehouse2");
         miss(s.warehouseHandler, "warehouse handler");
-        miss(s.eventWrapVtable, "event wrap");
+        miss(s.eventWrapVtable || s.eventWrapFromSlot, "event wrap");
         miss(s.stageMgrVtable, "stage manager");
         miss(s.phaseScreenOff, "screen byte");
         miss(s.phaseQueuedOff, "phase queue");
@@ -427,11 +676,30 @@ namespace psm::addr
         // code: +0x10, +0x12, +0x14 from 3392 to 3732 and +0x0E, +0x10, +0x12 on
         // 3840, which also dropped _stringKey from the record. Each read's error
         // string names its field, and the strings are what pin the offsets.
-        const uintptr_t fields = Unique("InventoryInfo field reads",
+        // 1.0.0.3999 compiles the u16 key conversion differently: it first stores
+        // 0xFFFF in the local (mov eax, 0xFFFF; mov [rsp+0x80], ax, 13 bytes), so
+        // every later offset in the pattern is 13 bytes further on.
+        const char* const kFieldsHead =
             "48 8D 57 ?? 48 8B 03 41 B8 02 00 00 00 48 8B CB FF 50 28 84 C0 75 ?? 48 8D 05 ?? ?? ?? ?? E9 ?? ?? ?? ?? "
-            "48 8B 03 41 B8 04 00 00 00 48 8D 94 24 ?? ?? ?? ?? 48 8B CB FF 50 28 84 C0 0F 84 ?? ?? ?? ?? "
+            "48 8B 03 41 B8 04 00 00 00 48 8D 94 24 ?? ?? ?? ?? 48 8B CB FF 50 28 84 C0 0F 84 ?? ?? ?? ?? ";
+        const char* const kFieldsTail =
             "8B 94 24 ?? ?? ?? ?? 48 8D 8C 24 ?? ?? ?? ?? E8 ?? ?? ?? ?? 0F B7 84 24 ?? ?? ?? ?? 66 89 47 ?? "
-            "48 8D 57 ?? 48 8B 03 41 B8 02 00 00 00 48 8B CB FF 50 28 84 C0 75 ?? 48 8D 05 ?? ?? ?? ??");
+            "48 8D 57 ?? 48 8B 03 41 B8 02 00 00 00 48 8B CB FF 50 28 84 C0 75 ?? 48 8D 05 ?? ?? ?? ??";
+        const char* const kFieldsKeyInit = "B8 FF FF 00 00 66 89 84 24 ?? ?? ?? ?? ";
+        uintptr_t fields = 0;
+        unsigned shift = 0;
+        {
+            size_t hits = 0;
+            char pat[640];
+            for (int v = 0; v < 2 && !fields; ++v)
+            {
+                snprintf(pat, sizeof pat, "%s%s%s", kFieldsHead, v ? kFieldsKeyInit : "", kFieldsTail);
+                fields = mem::FindUnique(pat, &hits);
+                if (fields) shift = v ? 13 : 0;
+            }
+            if (fields) LOG("[addr] InventoryInfo field reads at +%llX", R(fields));
+            else LOG_ERR("[addr] InventoryInfo field reads: pattern matched %zu places, expected one", hits);
+        }
         if (fields)
         {
             uint8_t def = 0, mid = 0, mx = 0;
@@ -439,11 +707,11 @@ namespace psm::addr
             const uintptr_t entry = FunctionEntry(fields);
             if (!entry || fields - entry > 0x400)
                 LOG_ERR("[addr] InventoryInfo reader: no function entry for +%llX", R(fields));
-            else if (!mem::Read8(fields + 3, &def) || !mem::Read8(fields + 97, &mid) || !mem::Read8(fields + 101, &mx) || mid != def + 2 || mx != def + 4 ||
+            else if (!mem::Read8(fields + 3, &def) || !mem::Read8(fields + 97 + shift, &mid) || !mem::Read8(fields + 101 + shift, &mx) || mid != def + 2 || mx != def + 4 ||
                      def < 0x08 || def > 0x40)
                 LOG_ERR("[addr] InventoryInfo reader at +%llX reads _defaultSlotCount and _maxSlotCount at offsets that do not fit together", R(entry));
             else if (!mem::ReadBytes(mem::RipAt(fields + 23, 7), sDef, sizeof sDef - 1) || !strstr(sDef, "_defaultSlotCount") ||
-                     !mem::ReadBytes(mem::RipAt(fields + 121, 7), sMax, sizeof sMax - 1) || !strstr(sMax, "_maxSlotCount"))
+                     !mem::ReadBytes(mem::RipAt(fields + 121 + shift, 7), sMax, sizeof sMax - 1) || !strstr(sMax, "_maxSlotCount"))
                 LOG_ERR("[addr] InventoryInfo reader at +%llX: the reads at +0x%X and +0x%X are not _defaultSlotCount and _maxSlotCount", R(entry), def, mx);
             else if (!mem::MatchAt(entry, "48 8B C4 48 89 58 ?? 55 56 57 48 83 EC 60 48 8B FA 48 8B D9"))
                 LOG_ERR("[addr] InventoryInfo reader at +%llX does not start the way it did on 1.0.0.3392", R(entry));
@@ -480,7 +748,13 @@ namespace psm::addr
         }
 
         c.invMgrVtable = Vtable("InventoryInfoManager", ".?AVInventoryInfoManager@pa@@");
-        if (c.invMgrVtable)
+        // 1.0.0.3999 has no RTTI for it. The reader has to be known to look from there.
+        if (!c.invMgrVtable && c.inventoryInfoRead)
+        {
+            LOG_NOTE("[addr] no RTTI for InventoryInfoManager (3999 and later), looking from the InventoryInfo reader instead");
+            InvMgrByCode(c, c.inventoryInfoRead);
+        }
+        if (c.invMgrVtable && !c.invMgrGlobal)
         {
             uintptr_t set = 0, clear = 0;
             mem::ReadPtr(c.invMgrVtable + 8 * 2, &set);
@@ -497,7 +771,7 @@ namespace psm::addr
             if (c.invMgrGlobal) LOG("[addr] InventoryInfoManager global +%llX", R(c.invMgrGlobal));
             else LOG_ERR("[addr] InventoryInfoManager slots 2 and 3 do not name one global");
         }
-        if (c.invMgrGlobal) ManagerLayout(c);
+        if (c.invMgrGlobal && !c.invMgrStride) ManagerLayout(c);
         // The reader and the table have to agree on where the name lives, or every
         // lookup by name would read the wrong thing.
         if (c.inventoryInfoRead && c.invMgrStride && (c.invMgrEntryName != 0) != c.readerNamesInEntry)

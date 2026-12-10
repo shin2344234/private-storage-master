@@ -62,6 +62,11 @@ namespace psm::mem
     const char* RttiShort(uintptr_t obj);
     // All vtables whose COL names exactly `decoratedName`; returns the count.
     int FindVtablesByName(const char* decoratedName, uintptr_t* out, int max);
+    // 1.0.0.3999 dropped the game's own RTTI, so a class is found by something it
+    // holds instead. Every 8-aligned place in the module's readable pages where a
+    // qword equals `value` (a function address, usually, to find the vtable that
+    // lists it). Returns the count written to out.
+    int FindQwords(uint64_t value, uintptr_t* out, int max);
     // Scan writable, non-executable sections for a qword pointing at an object
     // whose first qword is one of the vtables. Returns the global's address or 0.
     uintptr_t FindGlobalHoldingVtable(const uintptr_t* vtables, int n, long* candidates = nullptr);
