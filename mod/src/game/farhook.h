@@ -7,7 +7,10 @@
 // MH_ERROR_MEMORY_ALLOC. These hooks steal the first instructions (measured
 // with MinHook's HDE decoder, rejected if any is rip-relative), put them in a
 // trampoline anywhere in memory, and patch `mov rax, detour; jmp rax` over the
-// entry. Other threads are suspended around the write.
+// entry. Other threads are suspended around the write. When another mod's
+// jump is already on the entry, the hook goes where that jump leads, and if
+// that code cannot be hooked either, the other mod's jump itself is replaced
+// by one to this detour, whose original then follows the old jump.
 namespace psm::farhook
 {
     // Installs a detour. *original receives the trampoline (callable as the
