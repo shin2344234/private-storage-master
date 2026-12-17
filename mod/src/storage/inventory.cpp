@@ -249,7 +249,7 @@ namespace psm::inv
         if (!mem::ReadPtr(rec + kRecMoveList, &list) || !mem::Read32(rec + kRecMoveList + 8, &n) || n > 64) return -1;
         for (uint32_t i = 0; i < n; ++i)
         {
-            const uintptr_t e = list + 0xA0ull * i;
+            const uintptr_t e = list + static_cast<uintptr_t>(g_addr.moveEntryStride ? g_addr.moveEntryStride : 0xA0u) * i;
             uint8_t type = 3;
             uint16_t f = 0xFFFF, t = 0xFFFF;
             if (mem::Read8(e, &type) && mem::Read16(e + 2, &f) && mem::Read16(e + 4, &t) && type == 0 && f == from && t == to)

@@ -794,6 +794,30 @@ namespace psm::addr
         if (move && FindWithin(move, 0x100, "48 8B 49 30 E8 ?? ?? ?? ?? 90 44 8B 85 ?? 09 00 00")) c.clientMoveItem = move;
         else if (move) LOG_ERR("[addr] ClientMoveItem at +%llX no longer looks up both actors the way it did on 1.0.0.3392", R(move));
 
+        // The record's move list is indexed by the move index ClientMoveItem is given:
+        //   lea r12, [rax + rax*4]; shl r12, 5; add r12, [rcx + 0x38]     0xA0 up to 4014
+        //   lea r12, [rax + rax*2]; shl r12, 4; add r12, [rcx + 0x38]     0x30 on 4090
+        // The register and the two scales vary, so the stride is (1 + 2^scale) << shift.
+        // It sits 0xEE to 0x103 bytes into the function on every build from 3392 on.
+        if (c.clientMoveItem)
+        {
+            int hits = 0;
+            const uintptr_t at = UniqueWithin(c.clientMoveItem, 0x200, "4C 8D ?? ?? 49 C1 ?? ?? 4C 03 ?? 38", &hits);
+            uint8_t sib = 0, sh = 0;
+            if (at && mem::Read8(at + 3, &sib) && mem::Read8(at + 7, &sh) && sh >= 1 && sh <= 8)
+            {
+                const unsigned stride = (1u + (1u << (sib >> 6))) << sh;
+                if (stride >= 0x20 && stride <= 0x200 && stride % 8 == 0)
+                {
+                    c.moveEntryStride = stride;
+                    LOG("[addr] move list element size 0x%X, read from ClientMoveItem", stride);
+                }
+                else LOG_ERR("[addr] ClientMoveItem indexes the move list with an implausible size 0x%X, using 0x%X", stride, c.moveEntryStride);
+            }
+            else
+                LOG_ERR("[addr] ClientMoveItem has no move list index of the known shape (%d places), using element size 0x%X", hits, c.moveEntryStride);
+        }
+
         // The game's own holder lookup. A character whose info says mode 1 keeps
         // no bag of its own and uses another actor's, [[actor+0xA0]+0xD0], which is
         // how Damiane and Oongka reach the shared bag. The character info's mode

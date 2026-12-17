@@ -65,6 +65,10 @@ namespace psm::addr
         bool readerNamesInEntry = false;   // what the reader says about where the name lives; the table layout has to agree
         uintptr_t actorManagerGlobal = 0;
         uintptr_t clientMoveItem = 0;      // R5: client check and send for an inventory-to-inventory move
+        // Size of one element of an InventoryInfo record's move list (record+0x38). 0xA0
+        // up to 1.0.0.4014, 0x30 on 4090. Read out of ClientMoveItem, which indexes the
+        // list; 0xA0 when that fails.
+        unsigned  moveEntryStride = 0xA0;
         uintptr_t inventoryHolderOf = 0;   // R3C 1.2: GetInventoryHolder(actor), follows a borrowed bag
     };
 
