@@ -1,4 +1,4 @@
-Private Storage Master 1.1.20 for Crimson Desert 1.0.0.3392 to 1.0.0.4090
+Private Storage Master 1.1.21 for Crimson Desert 1.0.0.3392 to 1.0.0.4090
 ========================================================================
 
 Opens storage from anywhere in the game's own warehouse screen, sets each
@@ -8,7 +8,7 @@ Looter puts your loot straight into storage.
 Install
 -------
 
-1.1.20 runs only on the DLC update, exe 1.0.0.3392 through 1.0.0.4090
+1.1.21 runs only on the DLC update, exe 1.0.0.3392 through 1.0.0.4090
 (2.07.02). On 2.02.00 to 2.03.02, use 1.1.7, which stays on the Files tab.
 Your ini carries over either way. On 2.05.00, 1.1.11 stored no loot, and
 1.1.12 is the first version that does. 1.1.13 turns Bird Feed off for loot
@@ -28,7 +28,9 @@ and gives the first five storages Ctrl+F1 to Ctrl+F5 after an import from
 PrivateStorageAnywhere. The author played it on 3999. 1.1.20 adds 2.07.02,
 exe 1.0.0.4090, where 1.1.19 stored no loot, and keeps the storage keys
 working when another mod already hooks the same game function. 1.1.20 is not
-tested in play.
+tested in play. 1.1.21 finds the game's functions when Marni's Pack-o-Tron or
+another mod has hooked them first, which turned the storage keys off in 1.1.20.
+It is not tested in play.
 
 1. Remove PrivateStorageAnywhere.asi from bin64 and disable it in your mod
    manager. Leave its ini in place for the first launch so your bindings are

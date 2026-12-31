@@ -6,6 +6,13 @@ own warehouse screen, and sets each storage's size up to 1,460 slots. Built for
 the Crimson Desert DLC update, exe 1.0.0.3392 through 1.0.0.4090 (2.07.02).
 For 2.02.00 to 2.03.02, use 1.1.7.
 
+New in 1.1.21: the storage keys, storage sizes and loot storing keep working
+when Marni's Pack-o-Tron or another mod has already hooked the game functions
+this plugin looks for. 1.1.20 searched for those functions by their first bytes,
+which the other mod's hook had replaced, and turned the features off. Reported
+by Helixis. It was checked on copies of the exe with other hooks written in.
+Pack-o-Tron itself was not run, and this release is not tested in play.
+
 New in 1.1.20: loot goes into storage again on 2.07.02, exe 1.0.0.4090. That
 update shrank the game's list of item moves, so 1.1.19 sent nothing to storage
 and everything stayed in the backpack. The plugin now reads the entry size out of
@@ -158,11 +165,11 @@ storing on it asks the game to move items the way the warehouse screen does,
 and the game saves that as it would any move. Every line is here to read or
 build yourself.
 
-SHA-256 for 1.1.20:
+SHA-256 for 1.1.21:
 
-    1a1531281b485871a89058748ef3df3c63f53df6e8b004b8e829de9cdb9a4104  PrivateStorageMaster-1.1.20-DMM.zip
-    bb9984fa4d53071c6c61317120b30a02f8646caeb7c9118623aa999353327f75  PrivateStorageMaster-1.1.20.zip
-    f830ab1fdddb942563462c0ea2a6b5961f77addf6996fb9bc8e409175dc28a1e  PrivateStorageMaster.asi
+    2cb12bd4c4e84712e2502ddd9ea9e53477b786e8366ca5870ad27d9b16bf31ad  PrivateStorageMaster-1.1.21-DMM.zip
+    742fc1bd2c015e0c95f80a7930c5a860825e42f208c67e853948c46290455ca7  PrivateStorageMaster-1.1.21.zip
+    0d8b631fd06414c0f3d6216cd8caaa3a0cbee10f39744007590fc76f134b39f1  PrivateStorageMaster.asi
 
 ## Discord and Patreon
 
