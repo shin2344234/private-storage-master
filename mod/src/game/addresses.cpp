@@ -47,11 +47,11 @@ namespace psm::addr
             LOG_NOTE("[addr] %s: the function at +%llX opens with %s", what, R(fn), hex);
         }
 
-        struct HookedCtx { const char* what; uintptr_t entry; size_t n; };
+        struct HookedCtx { const char* what; uintptr_t entry; size_t n; unsigned skip; };
         bool HookedVisit(uintptr_t hit, void* p)
         {
             auto* x = static_cast<HookedCtx*>(p);
-            const uintptr_t fn = hit - kHookedBytes;
+            const uintptr_t fn = hit - x->skip;
             if (!HookedEntry(fn))
             {
                 if (FunctionEntry(fn) == fn) LogOpening(x->what, fn);
@@ -61,26 +61,34 @@ namespace psm::addr
             return x->n >= 2;
         }
 
+        // The one function whose entry has another mod's jump on it and whose code
+        // matches the pattern from byte `skip` on, or 0. Every token of the pattern
+        // is two characters and a space.
+        uintptr_t FindHooked(const char* what, const char* pattern, unsigned skip, size_t* n)
+        {
+            HookedCtx x{what, 0, 0, skip};
+            mem::FindIf(pattern + 3 * skip, HookedVisit, &x);
+            *n = x.n;
+            if (x.n != 1) return 0;
+            LOG_NOTE("[addr] %s at +%llX, found by the code after another mod's jump on its entry", what, R(x.entry));
+            return x.entry;
+        }
+
         // Unique for a pattern that starts at a function's entry. Another mod that
         // hooked the function first has its jump over the opening bytes, and the
         // pattern then matches nowhere (#43, where one mod had four of these). So
         // look again for the code after those bytes. That much alone can match
         // inside other functions, so a hit only counts when it is a function's
-        // entry with a jump on it. Every token of the pattern is two characters
-        // and a space.
+        // entry with a jump on it.
         uintptr_t UniqueEntry(const char* what, const char* pattern)
         {
             size_t hits = 0;
             const uintptr_t a = mem::FindUnique(pattern, &hits);
             if (a) { LOG("[addr] %s at +%llX", what, R(a)); return a; }
-            HookedCtx x{what, 0, 0};
-            if (!hits) mem::FindIf(pattern + 3 * kHookedBytes, HookedVisit, &x);
-            if (x.n == 1)
-            {
-                LOG_NOTE("[addr] %s at +%llX, found by the code after another mod's jump on its entry", what, R(x.entry));
-                return x.entry;
-            }
-            LOG_ERR("[addr] %s: pattern matched %zu places, expected one, and %zu with another mod's jump on the entry", what, hits, x.n);
+            size_t hooked = 0;
+            if (!hits)
+                if (const uintptr_t h = FindHooked(what, pattern, kHookedBytes, &hooked)) return h;
+            LOG_ERR("[addr] %s: pattern matched %zu places, expected one, and %zu with another mod's jump on the entry", what, hits, hooked);
             return 0;
         }
 
@@ -185,15 +193,20 @@ namespace psm::addr
 
         // The first of several patterns that matches exactly once, newest build first,
         // so one plugin resolves on every build in PSM_GAME. Logs as Unique does.
-        uintptr_t UniqueAny(const char* what, std::initializer_list<const char*> patterns)
+        // `hookedSkip` is for patterns that start at a function's entry: when none
+        // matches, each is tried again from that byte on, as UniqueEntry does.
+        uintptr_t UniqueAny(const char* what, std::initializer_list<const char*> patterns, unsigned hookedSkip = 0)
         {
-            size_t hits = 0, last = 0;
+            size_t hits = 0, last = 0, hooked = 0;
             for (const char* p : patterns)
             {
                 const uintptr_t a = mem::FindUnique(p, &hits);
                 if (a) { LOG("[addr] %s at +%llX", what, R(a)); return a; }
                 last = hits;
             }
+            if (hookedSkip && !last)
+                for (const char* p : patterns)
+                    if (const uintptr_t h = FindHooked(what, p, hookedSkip, &hooked)) return h;
             LOG_ERR("[addr] %s: pattern matched %zu places, expected one", what, last);
             return 0;
         }
@@ -553,7 +566,7 @@ namespace psm::addr
     bool ResolveStorage(Storage& s)
     {
         s.eventPost = UniqueEntry("EventPost", "4C 8B DC 49 89 5B 18 49 89 73 20 89 54 24 10 57 41 56 41 57 48 81 EC 90 00 00 00 4D 8B F1 4D 8B F8 8B FA 48 8B F1 80 79 1A 00");
-        s.requestPhase = Unique("RequestPhase", "48 89 5C 24 10 48 89 6C 24 20 56 57 41 56 48 83 EC 30 41 0F B6 F0 0F B6 EA 4C 8B F1 41 B0 01 48 8B 11 48 8D 4C 24 20 E8 ?? ?? ?? ??");
+        s.requestPhase = UniqueEntry("RequestPhase", "48 89 5C 24 10 48 89 6C 24 20 56 57 41 56 48 83 EC 30 41 0F B6 F0 0F B6 EA 4C 8B F1 41 B0 01 48 8B 11 48 8D 4C 24 20 E8 ?? ?? ?? ??");
         // Anchored on the frame setup and the first field reads rather than the
         // prologue. The prologue is what changed between game builds: 1.0.0.2850
         // saved rbx, rsi and rdi into shadow space, 1.0.0.2944 saves only rbx and
@@ -898,10 +911,12 @@ namespace psm::addr
         // are the same on every build, so the chain the mod relies on is checked in
         // the function body: mode 1 goes through [[actor+0xA0]+0xD0], anything else
         // through [[actor+0x68]+0xB8].
+        // The seven-byte load at +13 on the newest build ends at +20, so a 14-byte
+        // jump there is padded out to that.
         c.inventoryHolderOf = UniqueAny("GetInventoryHolder", {
             "40 53 48 83 EC 20 48 8B 41 68 48 8B D9 48 8B 0D ?? ?? ?? ?? 48 8B 50 20 0F B7 52 30 E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 85 C0 48 0F 45 C8",
             "40 53 48 83 EC 20 48 8B 41 68 48 8B D9 48 8B 48 20 0F B7 41 30 48 8D 4C 24 30",
-            "40 53 48 83 EC 20 48 8B 41 68 48 8B D9 48 8B 50 20 0F B7 52 30 E8"});
+            "40 53 48 83 EC 20 48 8B 41 68 48 8B D9 48 8B 50 20 0F B7 52 30 E8"}, 20);
         if (c.inventoryHolderOf &&
             !(FindWithin(c.inventoryHolderOf, 0x100, "48 8B 9B A0 00 00 00 48 85 DB 74 ?? 48 8B 9B D0 00 00 00 48 85 DB 74 ??") &&
               FindWithin(c.inventoryHolderOf, 0x100, "48 8B 43 68 48 8B 80 B8 00 00 00")))
@@ -949,9 +964,14 @@ namespace psm::addr
             LOG_ERR("[addr] ItemInfo reader: no function entry near +%llX", R(field));
             return false;
         }
-        // (stream in rcx, kept in rdi; record in rdx, kept in rsi).
-        if (!mem::MatchAt(entry, "48 8B C4 48 89 58 ?? 48 89 68 20 56 57 41 56 48 83 EC 60 48 8B F2 48 8B F9"))
+        // (stream in rcx, kept in rdi; record in rdx, kept in rsi). With another
+        // mod's jump on the entry, what is left of the opening is read from +15,
+        // past the longest jump.
+        const bool hooked = HookedEntry(entry) && mem::MatchAt(entry + 15, "48 83 EC 60 48 8B F2 48 8B F9");
+        if (hooked) LOG_NOTE("[addr] ItemInfo reader at +%llX, found by the code after another mod's jump on its entry", R(entry));
+        else if (!mem::MatchAt(entry, "48 8B C4 48 89 58 ?? 48 89 68 20 56 57 41 56 48 83 EC 60 48 8B F2 48 8B F9"))
         {
+            LogOpening("ItemInfo reader", entry);
             LOG_ERR("[addr] ItemInfo reader at +%llX does not start the way it did on 1.0.0.3392", R(entry));
             return false;
         }
