@@ -8,6 +8,7 @@
 #include "core/settings.h"
 #include "game/farhook.h"
 #include "game/mem.h"
+#include "integrations/cmm/cmm_integration.h"
 #include "storage/capacity.h"
 #include "storage/stacks.h"
 #include "storage/storage.h"
@@ -22,6 +23,9 @@ namespace
     DWORD WINAPI Worker(LPVOID)
     {
         psm::Settings::Load();
+        // Optional CMM front-end: registers a settings page when CrimsonModMenu.asi is
+        // present, no-op otherwise. Before the Enabled check so a disabled mod can still
+        psm::cmm::Initialize();
         // Twenty-four archived sessions are for chasing a problem. Without
         // DebugLog a session is a handful of lines, and the last two are all a
         // report needs, including the one before a crash and a relaunch.
@@ -72,6 +76,7 @@ namespace psm::Mod
 
     void Shutdown(bool processExiting)
     {
+        psm::cmm::Shutdown(processExiting);
         g_stop.store(true);
         if (processExiting)
         {

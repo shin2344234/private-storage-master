@@ -44,6 +44,7 @@ add_library(PrivateStorageMaster SHARED
     src/storage/deposit.cpp
     src/api/api.cpp
     src/core/diag.cpp
+    src/integrations/cmm/cmm_integration.cpp
     src/resources.rc
 )
 
@@ -65,6 +66,14 @@ option(PSM_DEPOSIT_TEST_KEY "Ctrl+F11 deposit test key" OFF)
 if(PSM_DEPOSIT_TEST_KEY)
     target_compile_definitions(PrivateStorageMaster PRIVATE PSM_DEPOSIT_TEST_KEY)
 endif()
+
+# Crimson Mod Menu integration: an alternative settings front-end that writes
+# through to the same PrivateStorageMaster.ini. Runtime detection of
+# CrimsonModMenu.asi determines whether it activates; when the host is absent the
+# plugin behaves as a plain standalone mod.
+# SDK headers (crimson_mod_menu_api.h, crimson_mod_menu.hpp) live in the sibling
+# Crimson Mod Menu checkout; see licenses/CrimsonModMenu-LICENSE.txt.
+target_include_directories(PrivateStorageMaster PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include/cmm")
 
 # Diagnostic build: every LOG line on whatever the ini says, plus the
 # core/diag.cpp probes (environment and module dump, foreground and focus
