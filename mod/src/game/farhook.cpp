@@ -132,7 +132,7 @@ namespace psm::farhook
     // jmp [rip+disp] (MinHook's relay and most others), and mov rax or r11 to
     // an address then jmp to it (this module's own shape, and a common one).
     // `len`, when given, receives the jump's length in bytes.
-    static uintptr_t JumpDest(uintptr_t at, unsigned* len = nullptr)
+    uintptr_t JumpDest(uintptr_t at, unsigned* len)
     {
         unsigned char b[13] = {};
         if (len) *len = 0;

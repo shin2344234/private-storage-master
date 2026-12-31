@@ -5,6 +5,7 @@
 #include <initializer_list>
 
 #include "core/log.h"
+#include "game/farhook.h"
 #include "game/mem.h"
 
 namespace psm::addr
@@ -20,6 +21,67 @@ namespace psm::addr
             if (a) LOG("[addr] %s at +%llX", what, R(a));
             else LOG_ERR("[addr] %s: pattern matched %zu places, expected one", what, hits);
             return a;
+        }
+
+        uintptr_t FunctionEntry(uintptr_t inside);
+
+        // The most another mod's hook changes at a function's entry: a 14-byte
+        // absolute jump, padded to the end of the instruction it cuts.
+        constexpr unsigned kHookedBytes = 16;
+
+        // Another mod's jump sits on this function's entry.
+        bool HookedEntry(uintptr_t fn)
+        {
+            const uintptr_t dest = farhook::JumpDest(fn);
+            return dest && mem::Executable(dest, 16) && FunctionEntry(fn) == fn;
+        }
+
+        // Says what is on a function's entry when it is neither the game's own
+        // opening nor a jump HookedEntry knows, so a log shows the shape.
+        void LogOpening(const char* what, uintptr_t fn)
+        {
+            uint8_t b[16] = {};
+            if (!mem::ReadBytes(fn, b, sizeof b)) return;
+            char hex[3 * sizeof b + 1] = {};
+            for (size_t i = 0; i < sizeof b; ++i) snprintf(hex + 3 * i, 4, "%02X ", b[i]);
+            LOG_NOTE("[addr] %s: the function at +%llX opens with %s", what, R(fn), hex);
+        }
+
+        struct HookedCtx { const char* what; uintptr_t entry; size_t n; };
+        bool HookedVisit(uintptr_t hit, void* p)
+        {
+            auto* x = static_cast<HookedCtx*>(p);
+            const uintptr_t fn = hit - kHookedBytes;
+            if (!HookedEntry(fn))
+            {
+                if (FunctionEntry(fn) == fn) LogOpening(x->what, fn);
+                return false;
+            }
+            if (!x->n++) x->entry = fn;
+            return x->n >= 2;
+        }
+
+        // Unique for a pattern that starts at a function's entry. Another mod that
+        // hooked the function first has its jump over the opening bytes, and the
+        // pattern then matches nowhere (#43, where one mod had four of these). So
+        // look again for the code after those bytes. That much alone can match
+        // inside other functions, so a hit only counts when it is a function's
+        // entry with a jump on it. Every token of the pattern is two characters
+        // and a space.
+        uintptr_t UniqueEntry(const char* what, const char* pattern)
+        {
+            size_t hits = 0;
+            const uintptr_t a = mem::FindUnique(pattern, &hits);
+            if (a) { LOG("[addr] %s at +%llX", what, R(a)); return a; }
+            HookedCtx x{what, 0, 0};
+            if (!hits) mem::FindIf(pattern + 3 * kHookedBytes, HookedVisit, &x);
+            if (x.n == 1)
+            {
+                LOG_NOTE("[addr] %s at +%llX, found by the code after another mod's jump on its entry", what, R(x.entry));
+                return x.entry;
+            }
+            LOG_ERR("[addr] %s: pattern matched %zu places, expected one, and %zu with another mod's jump on the entry", what, hits, x.n);
+            return 0;
         }
 
         // The game's record lookup on the InventoryInfoManager, found by its shape and
@@ -98,7 +160,6 @@ namespace psm::addr
             return false;
         }
 
-        uintptr_t FunctionEntry(uintptr_t inside);
         bool InvMgrByCode(Capacity& c, uintptr_t reader);
 
         void ManagerLayout(Capacity& c)
@@ -491,7 +552,7 @@ namespace psm::addr
 
     bool ResolveStorage(Storage& s)
     {
-        s.eventPost = Unique("EventPost", "4C 8B DC 49 89 5B 18 49 89 73 20 89 54 24 10 57 41 56 41 57 48 81 EC 90 00 00 00 4D 8B F1 4D 8B F8 8B FA 48 8B F1 80 79 1A 00");
+        s.eventPost = UniqueEntry("EventPost", "4C 8B DC 49 89 5B 18 49 89 73 20 89 54 24 10 57 41 56 41 57 48 81 EC 90 00 00 00 4D 8B F1 4D 8B F8 8B FA 48 8B F1 80 79 1A 00");
         s.requestPhase = Unique("RequestPhase", "48 89 5C 24 10 48 89 6C 24 20 56 57 41 56 48 83 EC 30 41 0F B6 F0 0F B6 EA 4C 8B F1 41 B0 01 48 8B 11 48 8D 4C 24 20 E8 ?? ?? ?? ??");
         // Anchored on the frame setup and the first field reads rather than the
         // prologue. The prologue is what changed between game builds: 1.0.0.2850
@@ -530,7 +591,7 @@ namespace psm::addr
                 if (entry != closeBody) LOG("[addr] StageClose entry +%llX", R(entry));
             }
         }
-        s.inputBlockSet = Unique("InputBlockSet", "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 20 44 88 44 24 18 57 41 54 41 55 41 56 41 57 48 83 EC 40 41 0F B6 E8 4C 8B FA");
+        s.inputBlockSet = UniqueEntry("InputBlockSet", "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 20 44 88 44 24 18 57 41 54 41 55 41 56 41 57 48 83 EC 40 41 0F B6 E8 4C 8B FA");
         s.eventManagerGlobal = Global("EventManager", "48 8B 1D ?? ?? ?? ?? 48 89 5C 24 78 48 8B 03 48 8B CB FF 50 08 90 0F B7 06 66 89 44 24 60", 7);
         s.actorManagerGlobal = Global("ActorManager", "48 8B 0D ?? ?? ?? ?? 48 8B 49 58 E8 ?? ?? ?? ?? 90 40 38 74 24 40 40 0F 94 C5 48 8D 05 ?? ?? ?? ??", 7);
         s.warehouseVtable = Vtable("Warehouse2", ".?AVUIGamePlayControlRootWarehouse2@uiCommonScript@pa@@");
@@ -705,6 +766,9 @@ namespace psm::addr
             uint8_t def = 0, mid = 0, mx = 0;
             char sDef[96] = {}, sMax[96] = {};
             const uintptr_t entry = FunctionEntry(fields);
+            // The opening ends in mov rdi, rdx; mov rbx, rcx at +14, just past the
+            // longest jump another mod can have put on the entry.
+            const bool hooked = entry && HookedEntry(entry) && mem::MatchAt(entry + 14, "48 8B FA 48 8B D9");
             if (!entry || fields - entry > 0x400)
                 LOG_ERR("[addr] InventoryInfo reader: no function entry for +%llX", R(fields));
             else if (!mem::Read8(fields + 3, &def) || !mem::Read8(fields + 97 + shift, &mid) || !mem::Read8(fields + 101 + shift, &mx) || mid != def + 2 || mx != def + 4 ||
@@ -713,8 +777,11 @@ namespace psm::addr
             else if (!mem::ReadBytes(mem::RipAt(fields + 23, 7), sDef, sizeof sDef - 1) || !strstr(sDef, "_defaultSlotCount") ||
                      !mem::ReadBytes(mem::RipAt(fields + 121 + shift, 7), sMax, sizeof sMax - 1) || !strstr(sMax, "_maxSlotCount"))
                 LOG_ERR("[addr] InventoryInfo reader at +%llX: the reads at +0x%X and +0x%X are not _defaultSlotCount and _maxSlotCount", R(entry), def, mx);
-            else if (!mem::MatchAt(entry, "48 8B C4 48 89 58 ?? 55 56 57 48 83 EC 60 48 8B FA 48 8B D9"))
+            else if (!hooked && !mem::MatchAt(entry, "48 8B C4 48 89 58 ?? 55 56 57 48 83 EC 60 48 8B FA 48 8B D9"))
+            {
+                LogOpening("InventoryInfo reader", entry);
                 LOG_ERR("[addr] InventoryInfo reader at +%llX does not start the way it did on 1.0.0.3392", R(entry));
+            }
             else
             {
                 // _needSaveSlotCount is the one-byte read three bytes before the default.
@@ -737,6 +804,7 @@ namespace psm::addr
                 else
                 {
                     c.inventoryInfoRead = entry;
+                    if (hooked) LOG_NOTE("[addr] InventoryInfo reader at +%llX, found by the code after another mod's jump on its entry", R(entry));
                     c.recDefault = def;
                     c.recMax = mx;
                     c.recNeedSave = def - 3u;
@@ -788,7 +856,7 @@ namespace psm::addr
         // home slot is rbp+0x948 now; the ten arguments are read the same.
         // 1.0.0.3663 took 0x20 off the frame again (rbp+0x928), so the frame size
         // and the home slot are wildcards.
-        const uintptr_t move = Unique("ClientMoveItem",
+        const uintptr_t move = UniqueEntry("ClientMoveItem",
             "44 89 4C 24 20 44 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 "
             "48 8D AC 24 ?? F7 FF FF 48 81 EC ?? 09 00 00 4C 8B ??");
         if (move && FindWithin(move, 0x100, "48 8B 49 30 E8 ?? ?? ?? ?? 90 44 8B 85 ?? 09 00 00")) c.clientMoveItem = move;

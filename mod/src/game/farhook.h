@@ -13,6 +13,11 @@
 // by one to this detour, whose original then follows the old jump.
 namespace psm::farhook
 {
+    // Where a jump at `at` goes, or 0 when the bytes there are not a jump of a
+    // shape hooking libraries write over a function's entry. `len`, when given,
+    // receives the jump's length in bytes.
+    uintptr_t JumpDest(uintptr_t at, unsigned* len = nullptr);
+
     // Installs a detour. *original receives the trampoline (callable as the
     // original function). Returns false and fills `why` on failure.
     bool Install(const char* name, uintptr_t target, void* detour, void** original, char* why, unsigned whyLen);
